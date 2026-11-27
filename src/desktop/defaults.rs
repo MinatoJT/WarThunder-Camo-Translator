@@ -1,5 +1,6 @@
 use super::locale::Language;
 use anyhow::{Context, Result};
+use camo_translator::render::NormalFormat;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Write};
@@ -24,11 +25,23 @@ pub(super) struct ExportPaths {
     pub auto_parent: Option<bool>,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+pub(super) struct RenderPaths {
+    pub painter: String,
+    pub textures: String,
+    pub blender: String,
+    pub parent: String,
+    pub normal_format: NormalFormat,
+    pub png_sets: String,
+}
+
 #[derive(Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(super) struct Defaults {
     pub prepare: PreparePaths,
     pub export: ExportPaths,
+    pub render: RenderPaths,
     pub language: Language,
 }
 

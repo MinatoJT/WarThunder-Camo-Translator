@@ -1,5 +1,5 @@
 use super::{
-    defaults::{ExportPaths, PreparePaths},
+    defaults::{ExportPaths, PreparePaths, RenderPaths},
     game_directory,
     job::Job,
     locale::{Language, Message},
@@ -12,6 +12,7 @@ use camo_translator::{
     color_adjustment::ColorAdjustment,
     materials::TextureBinding,
     prepare::PAINTER_PNG_DIR,
+    render::{NormalFormat, parse_png_sets},
     scene::read_json,
 };
 use eframe::egui::{self, ComboBox, TextEdit, Ui};
@@ -937,6 +938,8 @@ enum Picker {
     Folder,
     Scene,
     Cinema,
+    PainterMesh,
+    Blender,
 }
 
 fn text_row(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
@@ -993,6 +996,8 @@ fn path_row(
         Picker::Folder => dialog.pick_folder(),
         Picker::Scene => dialog.add_filter("C4D / OBJ", &["c4d", "obj"]).pick_file(),
         Picker::Cinema => dialog.add_filter("c4dpy.exe", &["exe"]).pick_file(),
+        Picker::PainterMesh => dialog.add_filter("FBX / OBJ", &["fbx", "obj"]).pick_file(),
+        Picker::Blender => dialog.add_filter("Blender", &["exe"]).pick_file(),
     };
     if let Some(chosen) = selected {
         *value = path_text(&chosen);
@@ -1000,6 +1005,225 @@ fn path_row(
     } else {
         edited
     }
+}
+
+pub struct RenderForm {
+    pub(super) paths: RenderPaths,
+    name: String,
+}
+
+impl RenderForm {
+    pub fn new(home: &Path, mut paths: RenderPaths) -> Self {
+        if paths.parent.is_empty() {
+            paths.parent = path_text(&home.join("projects"));
+        }
+        if paths.blender.is_empty()
+            && let Some(program) = find_blender()
+        {
+            paths.blender = path_text(&program);
+        }
+        Self {
+            paths,
+            name: "Render".into(),
+        }
+    }
+
+    pub fn use_project(&mut self, folder: &Path) {
+        if let Some(painter) = ["Painter.fbx", "Painter.obj"]
+            .into_iter()
+            .map(|filename| folder.join(filename))
+            .find(|file| file.is_file())
+        {
+            if path(&self.paths.painter) != painter {
+                self.paths.png_sets.clear();
+            }
+            self.paths.painter = path_text(&painter);
+            self.paths.textures = path_text(&folder.join(PAINTER_PNG_DIR));
+            self.paths.parent = path_text(folder);
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame, lang: Language) {
+        theme::card().inner_margin(0).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            theme::section_bar(ui, lang.text("渲染模型输入", "Render Model Inputs"), |_| {});
+            egui::Frame::new().inner_margin(14).show(ui, |ui| {
+                let last_painter = path(&self.paths.painter);
+                if path_row(
+                    ui,
+                    frame,
+                    lang.text("Painter 模型", "Painter Model"),
+                    &mut self.paths.painter,
+                    "FBX / OBJ",
+                    Picker::PainterMesh,
+                    lang,
+                ) && path(&self.paths.painter).is_file()
+                {
+                    let painter = path(&self.paths.painter);
+                    let previous = last_painter.with_file_name(PAINTER_PNG_DIR);
+                    if self.paths.textures.is_empty() || path(&self.paths.textures) == previous {
+                        let sibling = painter.with_file_name(PAINTER_PNG_DIR);
+                        self.paths.textures = sibling.is_dir()
+                            .then(|| path_text(&sibling)).unwrap_or_default();
+                    }
+                    if last_painter.is_file() && last_painter != painter {
+                        self.paths.png_sets.clear();
+                    }
+                }
+                ui.add_space(8.0);
+                path_row(
+                    ui,
+                    frame,
+                    "Painter PNG",
+                    &mut self.paths.textures,
+                    lang.text("留空时查找模型旁的 Painter PNG", "Defaults to Painter PNG next to the mesh"),
+                    Picker::Folder,
+                    lang,
+                );
+                ui.add_space(8.0);
+                path_row(
+                    ui,
+                    frame,
+                    lang.text("Blender 程序", "Blender Executable"),
+                    &mut self.paths.blender,
+                    "blender.exe",
+                    Picker::Blender,
+                    lang,
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(theme::label(lang.text("Blender 法线贴图格式", "Normal Map Format for Blender")));
+                    ui.selectable_value(
+                        &mut self.paths.normal_format,
+                        NormalFormat::Directx,
+                        "DirectX",
+                    );
+                    ui.selectable_value(
+                        &mut self.paths.normal_format,
+                        NormalFormat::Opengl,
+                        "OpenGL",
+                    );
+                });
+                ui.add_space(8.0);
+                egui::CollapsingHeader::new(lang.text("PNG 纹理集别名", "PNG Texture Set Aliases"))
+                    .id_salt("render-png-aliases")
+                    .show(ui, |ui| {
+                        ui.label(theme::note(lang.text(
+                            "贴图的纹理集改名后，填写 Painter 槽名=PNG 中使用的纹理集名。",
+                            "After renaming a Texture Set, enter Painter slot=Texture Set name from the PNG filenames.",
+                        )));
+                        ui.add(TextEdit::multiline(&mut self.paths.png_sets)
+                            .desired_rows(2).desired_width(f32::INFINITY)
+                            .hint_text("Body=HullArtwork"));
+                    });
+            });
+        });
+        ui.add_space(10.0);
+        theme::card().inner_margin(0).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            theme::section_bar(ui, lang.text("保存位置", "Output Location"), |_| {});
+            egui::Frame::new().inner_margin(14).show(ui, |ui| {
+                path_row(
+                    ui,
+                    frame,
+                    lang.text("保存目录", "Save Folder"),
+                    &mut self.paths.parent,
+                    lang.text("渲染项目的上级目录", "Parent folder for the render project"),
+                    Picker::Folder,
+                    lang,
+                );
+                ui.add_space(8.0);
+                text_row(
+                    ui,
+                    lang.text("文件夹名称", "Folder Name"),
+                    &mut self.name,
+                    "Render",
+                );
+            });
+        });
+    }
+
+    pub fn show_details(&self, ui: &mut Ui, lang: Language) {
+        theme::card().inner_margin(0).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            theme::section_bar(ui, lang.text("渲染输出", "Render Output"), |_| {});
+            egui::Frame::new().inner_margin(14).show(ui, |ui| {
+                detail(ui, "Render.fbx", lang.text(
+                    "按材质槽和 UDIM 拆分，方便导入 C4D 等软件手工补件。",
+                    "Materials split by slot and UDIM for adding parts in Cinema 4D or another editor.",
+                ));
+                detail(ui, "Render.blend", lang.text(
+                    "用 Blender 打开即可使用已链接的 Painter 贴图。",
+                    "Open in Blender with the Painter textures connected.",
+                ));
+                detail(ui, "render-report.json", lang.text(
+                    "列出 UDIM 材质槽、已链接的贴图和缺少的 PNG。",
+                    "Lists the UDIM materials, linked textures, and missing PNGs.",
+                ));
+            });
+        });
+    }
+
+    pub fn job(&self) -> Result<Job, Message> {
+        let painter = required_path(
+            &self.paths.painter,
+            Path::is_file,
+            (
+                "请选择 Painter FBX 或 OBJ",
+                "Choose the Painter FBX or OBJ.",
+            ),
+        )?;
+        let textures = (!self.paths.textures.trim().is_empty())
+            .then(|| {
+                required_path(
+                    &self.paths.textures,
+                    Path::is_dir,
+                    (
+                        "请选择 Painter PNG 文件夹",
+                        "Choose the Painter PNG folder.",
+                    ),
+                )
+            })
+            .transpose()?;
+        let blender = required_path(
+            &self.paths.blender,
+            Path::is_file,
+            ("请选择 blender.exe", "Choose blender.exe."),
+        )?;
+        let (_, out) = output(&self.paths.parent, &self.name, false)?;
+        let png_sets = parse_png_sets(self.paths.png_sets.lines())
+            .map_err(|error| Message::diagnostic(error.to_string()))?;
+        Ok(Job::Render {
+            painter,
+            textures,
+            blender,
+            normal_format: self.paths.normal_format,
+            png_sets,
+            out,
+        })
+    }
+}
+
+fn find_blender() -> Option<PathBuf> {
+    let from_path = std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .map(|folder| folder.join("blender.exe"));
+    let from_install = std::env::var_os("ProgramFiles")
+        .into_iter()
+        .flat_map(|folder| {
+            std::fs::read_dir(PathBuf::from(folder).join("Blender Foundation"))
+                .into_iter()
+                .flatten()
+                .flatten()
+        })
+        .map(|entry| entry.path().join("blender.exe"));
+    std::env::var_os("BLENDER")
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(from_path)
+        .chain(from_install)
+        .find(|path| path.is_file())
 }
 
 #[cfg(test)]

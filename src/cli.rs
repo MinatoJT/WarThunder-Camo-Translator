@@ -3,6 +3,7 @@ use crate::{
     catalog::Catalog,
     color_adjustment::ColorAdjustment,
     prepare::{self, PrepareRequest},
+    render::{self, NormalFormat, RenderRequest},
     visibility::HiddenFaces,
 };
 use anyhow::{Context, Result, ensure};
@@ -85,6 +86,25 @@ enum Commands {
         /// Fixed-white also writes the War Thunder .blk. Camo-white exports DDS only.
         #[arg(long, value_enum, default_value = "fixed-white")]
         alpha: Alpha,
+    },
+    /// Split Painter materials by UDIM and export FBX and Blender render models.
+    Render {
+        /// Exported Painter mesh (.fbx or .obj).
+        #[arg(long)]
+        painter: PathBuf,
+        /// Defaults to the Painter PNG directory next to the Painter mesh.
+        #[arg(long)]
+        textures: Option<PathBuf>,
+        #[arg(long)]
+        blender: PathBuf,
+        /// Normal format of the PNGs, used for the Blender scene.
+        #[arg(long, value_enum, default_value = "directx")]
+        normal_format: NormalFormat,
+        /// Link PNGs from a renamed Painter Texture Set with PAINTER_SLOT=PNG_SET.
+        #[arg(long = "png-set", value_name = "PAINTER_SLOT=PNG_SET")]
+        png_sets: Vec<String>,
+        #[arg(long)]
+        out: PathBuf,
     },
 }
 
@@ -183,6 +203,28 @@ pub fn run() -> Result<()> {
             let textures = textures.unwrap_or_else(|| project.join(prepare::PAINTER_PNG_DIR));
             bake::export(&project, &textures, &out, &options)
                 .context("Translating Painter textures")
+        }
+        Commands::Render {
+            painter,
+            textures,
+            blender,
+            normal_format,
+            png_sets,
+            out,
+        } => {
+            let target = render::generate(
+                RenderRequest {
+                    painter: &painter,
+                    textures: textures.as_deref(),
+                    blender: &blender,
+                    normal_format,
+                    png_sets: render::parse_png_sets(png_sets.iter().map(String::as_str))?,
+                    out: &out,
+                },
+                |step| eprintln!("{step}"),
+            )?;
+            println!("{}", target.display());
+            Ok(())
         }
     }
 }

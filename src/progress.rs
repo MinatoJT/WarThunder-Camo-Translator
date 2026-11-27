@@ -33,6 +33,12 @@ pub enum Progress<'a> {
     },
     CamoUvConflict(usize),
     WriteCamouflage,
+    AssembleRenderModel,
+    RenderSummary {
+        slots: usize,
+        linked: usize,
+        missing: usize,
+    },
 }
 
 impl fmt::Display for Progress<'_> {
@@ -75,6 +81,17 @@ impl fmt::Display for Progress<'_> {
                 "{pixels} camouflage texels received different Reused colors"
             ),
             Self::WriteCamouflage => f.write_str("Writing skin files and export report"),
+            Self::AssembleRenderModel => {
+                f.write_str("Creating material slots for each used Painter UDIM and linking PNGs")
+            }
+            Self::RenderSummary {
+                slots,
+                linked,
+                missing,
+            } => write!(
+                f,
+                "Created {slots} material slots and linked {linked} PNGs. Missing maps: {missing}. See render-report.json."
+            ),
         }
     }
 }

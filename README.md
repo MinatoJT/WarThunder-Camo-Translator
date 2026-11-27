@@ -13,6 +13,16 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 2. **在 Substance 3D Painter 绘制。** 用生成的模型新建工程，启用 **UV 平铺工作流（UDIM）**，选择保留每种材质的 UV 平铺布局，关闭自动展开。画完将带 UDIM 编号的 8 位 PNG 导出到项目的 `Painter PNG` 文件夹。[Painter 设置截图](assets/painter-settings.png)
 3. **导出到游戏。** 回到工具的 **导出涂装** 页，选择 **使用游戏 UserSkins**，填写输出文件夹名并点击 **导出涂装**。工具会自动创建 `UserSkins` 子文件夹，写入 DDS 贴图和 `.blk` 配置。在游戏内刷新自定义涂装并选用它。
 
+## 生成渲染用模型
+
+在 **生成渲染用模型** 页选择 Painter FBX 或 OBJ 和 Blender 程序。贴图目录默认查找模型旁的 `Painter PNG`，也可以手动选择。工具为每个实际使用的材质槽和 UDIM 组合建立材质，例如 `Body_1001` 和 `Body_1002`，并把渲染副本上的各格 UV 平移回 0–1，使每个材质可以直接采样对应 PNG。
+
+- `Render.fbx` 可导入 C4D 等软件，便于手工补回履带、格栅等部件。FBX 携带贴图路径，导入时的材质通道和法线方向以目标渲染器的设置为准。
+- `Render.blend` 在 Blender 中连接 Base Color、Metallic、Roughness 和 Normal。选择 DirectX 后会在 Blender 材质中翻转法线绿通道。法线格式默认与准备页的 Painter 设置一致。
+- `render-report.json` 记录拆出的材质、已连接的 PNG 和缺图。有缺图时仍会生成对应材质槽。
+
+如果 Painter 导出 PNG 时使用了新的 Texture Set 名，在 **PNG 纹理集别名** 中按行填写 `Painter槽名=PNG纹理集名`。
+
 ## 致谢
 
 感谢 patodois的项目为 War Thunder 提供资源格式解析和解包支持。 [wt-formats](https://github.com/patodois/wt-formats/tree/main) · [wt-unpack](https://github.com/patodois/wt-unpack)
@@ -25,7 +35,7 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 
 双击 `target\release\camo-translator.exe`。工具会自动检测游戏目录，也可以在 **准备模型** 中手动浏览。首次识别游戏安装时，工具扫描本机可用的车型并保存目录。以后启动直接读取缓存，游戏资源有变化时自动重新扫描。车型旁的 **重新扫描** 会立即从所选游戏目录更新车型。
 
-在车型栏按中文、英文或游戏编号搜索。使用窗口底部的 **保存默认路径** 可让下次启动恢复两页的路径。
+在车型栏按中文、英文或游戏编号搜索。使用窗口底部的 **保存默认路径** 可让下次启动恢复各页的路径。
 
 ### 准备 Painter 模型
 

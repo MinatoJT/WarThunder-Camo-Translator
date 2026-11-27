@@ -10,6 +10,7 @@ pub mod materials;
 pub mod prepare;
 pub mod progress;
 mod raster;
+pub mod render;
 pub mod scene;
 mod skin_output;
 

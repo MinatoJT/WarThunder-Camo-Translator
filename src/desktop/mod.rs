@@ -19,7 +19,7 @@ use eframe::{
     egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew},
     wgpu,
 };
-use forms::{ExportForm, PrepareForm};
+use forms::{ExportForm, PrepareForm, RenderForm};
 use job::{Event, Tab};
 use locale::{Language, Message};
 use std::collections::VecDeque;
@@ -197,6 +197,7 @@ struct Desktop {
     language_error: Option<String>,
     prepare: PrepareForm,
     export: ExportForm,
+    render: RenderForm,
     running: Option<Running>,
     notice: Option<Notice>,
     path_status: Option<Result<(), String>>,
@@ -211,6 +212,7 @@ impl Desktop {
         };
         let prepare = PrepareForm::new(&home, paths.prepare);
         let export = ExportForm::new(&home, &prepare.paths.game, paths.export);
+        let render = RenderForm::new(&home, paths.render);
         Self {
             tab: Tab::Prepare,
             language: paths.language,
@@ -219,6 +221,7 @@ impl Desktop {
             language_error: None,
             prepare,
             export,
+            render,
             running: None,
             notice: None,
             path_status,
@@ -251,6 +254,7 @@ impl Desktop {
                         && let Ok(Some(folder)) = &result
                     {
                         self.export.use_project(folder);
+                        self.render.use_project(folder);
                     }
                     self.notice = Some(match result {
                         Ok(Some(folder)) => Notice::Complete {
@@ -287,6 +291,7 @@ impl Desktop {
         let job = match self.tab {
             Tab::Prepare => self.prepare.job(),
             Tab::Export => self.export.job(),
+            Tab::Render => self.render.job(),
         };
         match job.and_then(|job| {
             job.start(ctx.clone()).map_err(|error| {
@@ -342,6 +347,12 @@ impl Desktop {
                                 tab_button(
                                     ui,
                                     &mut self.tab,
+                                    Tab::Render,
+                                    lang.text("生成渲染用模型", "Render Model"),
+                                );
+                                tab_button(
+                                    ui,
+                                    &mut self.tab,
                                     Tab::Export,
                                     lang.text("导出涂装", "Export Skin"),
                                 );
@@ -393,6 +404,7 @@ impl Desktop {
         let paths = Defaults {
             prepare: self.prepare.paths.clone(),
             export: self.export.paths.clone(),
+            render: self.render.paths.clone(),
             language: self.language,
         };
         self.path_status = Some(
@@ -419,6 +431,7 @@ impl Desktop {
                     let title = match self.tab {
                         Tab::Prepare => lang.text("生成 Painter 模型", "Generate Painter Model"),
                         Tab::Export => lang.text("导出涂装", "Export Skin"),
+                        Tab::Render => lang.text("生成渲染用模型", "Generate Render Model"),
                     };
                     if theme::primary(ui, title, self.running.is_none()).clicked() {
                         self.start(ctx);
@@ -465,10 +478,7 @@ impl Desktop {
 
         if ui
             .button(lang.text("保存默认路径", "Save Default Paths"))
-            .on_hover_text(lang.text(
-                "保存准备和导出页面的路径",
-                "Save the paths on the prepare and export pages.",
-            ))
+            .on_hover_text(lang.text("保存各页面的路径", "Save the paths on each page."))
             .clicked()
         {
             self.save_paths();
@@ -520,6 +530,7 @@ impl Desktop {
                     "Map your painting to the original textures and in-game camouflage.",
                 )),
             ),
+            Tab::Render => (lang.text("生成渲染用模型", "Generate Render Model"), None),
         };
 
         TopBottomPanel::top("page-heading")
@@ -601,6 +612,7 @@ impl Desktop {
                                             &self.prepare.paths.game,
                                             lang,
                                         ),
+                                        Tab::Render => self.render.show(ui, native, lang),
                                     }
                                     ui.add_space(4.0);
                                 },
@@ -627,6 +639,7 @@ impl Desktop {
                                             });
                                         }
                                         Tab::Export => self.export.show_details(ui, lang),
+                                        Tab::Render => self.render.show_details(ui, lang),
                                     }
                                     self.status(ui);
                                 },
@@ -656,6 +669,12 @@ impl Desktop {
                     tab: Tab::Prepare, ..
                 }),
             ) => lang.text("Painter 项目已生成", "Painter Project Created"),
+            (
+                _,
+                Some(Notice::Complete {
+                    tab: Tab::Render, ..
+                }),
+            ) => lang.text("渲染模型已生成", "Render Model Created"),
             (_, Some(Notice::Complete { .. })) => lang.text("涂装已导出", "Skin Exported"),
             (_, Some(Notice::Error { .. })) => lang.text("无法完成", "Could Not Complete"),
             _ => lang.text(

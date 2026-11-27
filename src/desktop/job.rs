@@ -5,9 +5,11 @@ use camo_translator::{
     catalog::InstalledVehicle,
     prepare::{self, PrepareRequest},
     progress::Progress,
+    render::{self, NormalFormat, RenderRequest},
     visibility::{HiddenFaces, VisibilityReport},
 };
 use eframe::egui;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -15,6 +17,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 pub enum Tab {
     Prepare,
     Export,
+    Render,
 }
 
 pub enum Job {
@@ -31,6 +34,14 @@ pub enum Job {
         textures: PathBuf,
         out: PathBuf,
         options: ExportOptions,
+    },
+    Render {
+        painter: PathBuf,
+        textures: Option<PathBuf>,
+        blender: PathBuf,
+        normal_format: NormalFormat,
+        png_sets: BTreeMap<String, String>,
+        out: PathBuf,
     },
 }
 
@@ -78,6 +89,25 @@ impl Job {
             } => {
                 bake::export_with_progress(&project, &textures, &out, &options, progress).map(Some)
             }
+            Self::Render {
+                painter,
+                textures,
+                blender,
+                normal_format,
+                png_sets,
+                out,
+            } => render::generate(
+                RenderRequest {
+                    painter: &painter,
+                    textures: textures.as_deref(),
+                    blender: &blender,
+                    normal_format,
+                    png_sets,
+                    out: &out,
+                },
+                progress,
+            )
+            .map(Some),
         }
     }
 
@@ -90,7 +120,9 @@ impl Job {
                     let text = progress_message(step);
                     let event = if matches!(
                         step,
-                        Progress::ReusedUvWarning { .. } | Progress::CamoUvConflict(_)
+                        Progress::ReusedUvWarning { .. }
+                            | Progress::CamoUvConflict(_)
+                            | Progress::RenderSummary { .. }
                     ) {
                         Event::Note(text)
                     } else {
@@ -167,6 +199,16 @@ fn progress_message(progress: Progress<'_>) -> Message {
             format!("{pixels} 个迷彩像素同时收到不同颜色，详见导出报告")
         }
         Progress::WriteCamouflage => "保存涂装与导出报告".into(),
+        Progress::AssembleRenderModel => "按 UDIM 拆分材质槽并链接 Painter 贴图".into(),
+        Progress::RenderSummary {
+            slots,
+            linked,
+            missing,
+        } => {
+            format!(
+                "已生成 {slots} 个材质槽，链接 {linked} 张 PNG。缺少 {missing} 张贴图，详见 render-report.json。"
+            )
+        }
     };
     let english = match progress {
         Progress::ReadMesh => "Reading the source model and material slots".into(),
