@@ -5,7 +5,7 @@
 
 Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入 `Reused` 对象的零件生成独立 UV 和可导入 Substance 3D Painter 的模型，再通过游戏的 **Camo（迷彩）机制**把各自的底色覆盖到对应零件。Camo 适用于游戏中支持迷彩的材质。
 
-[下载 v0.4（Windows x64）](https://github.com/MinatoJT/WarThunder-Camo-Translator/releases/tag/v0.4) 
+[下载 v0.5（Windows x64）及查看更新内容](https://github.com/MinatoJT/WarThunder-Camo-Translator/releases/tag/v0.5)
 
 **如何贡献本项目：**
 
@@ -14,7 +14,8 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 **2.添加bug修复或额外功能**
 
 **3.提交PR**
-当前源码版本为 **v0.5.0**。维护、回归测试和 Windows 安装包构建见 [交接文档](HANDOFF.md)。
+
+维护、回归测试和 Windows 安装包构建见 [交接文档](HANDOFF.md)。
 
 ## 三步上手
 
@@ -22,17 +23,17 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 2. **在 Substance 3D Painter 绘制。** 用生成的模型新建工程，启用 **UV 平铺工作流（UDIM）**，选择保留每种材质的 UV 平铺布局，关闭自动展开。画完将带 UDIM 编号的 8 位 PNG 导出到项目的 `Painter PNG` 文件夹。[Painter 设置截图](assets/painter-settings.png)
 3. **导出到游戏。** 回到工具的 **导出涂装** 页，选择 **使用游戏 UserSkins**，填写输出文件夹名并点击 **导出涂装**。工具会自动创建 `UserSkins` 子文件夹，写入 DDS 贴图和 `.blk` 配置。在游戏内刷新自定义涂装并选用它。
 
-生成模型前可以在 **UV2 复用检查** 中预览重叠部位、按重叠面积排序，并试选游戏 Camo 缩放比例。确认的比例会带到导出页。如果漏选了要放进 `Reused` 的面，可以修好源模型并重新生成，在原 Painter 项目的 **编辑 → 项目配置** 中换模并勾选 **保留模型上的笔刷位置**。[换模设置截图](assets/painter-reimport.png)
+生成模型前可以在 **UV2 复用检查** 中查看原生重叠和缩放后的平铺重叠，在模型上定位对应面，或按重叠面积升序、降序排列。调整游戏 Camo 缩放会重新检查，确认的比例会带到导出页。如果漏选了要放进 `Reused` 的面，可以修好源模型并重新生成，在原 Painter 项目的 **编辑 → 项目配置** 中换模并勾选 **保留模型上的笔刷位置**。[换模设置截图](assets/painter-reimport.png)
 
 ## 生成渲染用模型
 
-在 **生成渲染用模型** 页选择 Painter FBX 或 OBJ 和 Blender 程序。贴图目录默认查找模型旁的 `Painter PNG`，也可以手动选择。工具为每个实际使用的材质槽和 UDIM 组合建立材质，例如 `Body_1001` 和 `Body_1002`，并把渲染副本上的各格 UV 平移回 0–1，使每个材质可以直接采样对应 PNG。
+在 **生成渲染用模型** 页选择 Painter FBX 或 OBJ 和本机已安装的 Blender 程序。贴图目录默认查找模型旁的 `Painter PNG`，也可以手动选择。工具为每个实际使用的材质槽和 UDIM 组合建立材质，例如 `Body_1001` 和 `Body_1002`，并把渲染副本上的各格 UV 平移回 0–1，使每个材质可以直接采样对应 PNG。
 
 - `Render.fbx` 可导入 C4D 等软件，便于手工补回履带、格栅等部件。FBX 携带贴图路径，导入时的材质通道和法线方向以目标渲染器的设置为准。
-- `Render.blend` 在 Blender 中连接 Base Color、Metallic、Roughness 和 Normal。选择 DirectX 后会在 Blender 材质中翻转法线绿通道。法线格式默认与准备页的 Painter 设置一致。
-- `render-report.json` 记录拆出的材质、已连接的 PNG 和缺图。有缺图时仍会生成对应材质槽。
+- `Render.blend` 在 Blender 中连接 Base Color、Metallic、Roughness 和 Normal。法线格式可选 DirectX 或 OpenGL，默认 DirectX。选择 DirectX 后会在 Blender 材质中翻转法线绿通道。
+- `render-report.json` 记录拆出的材质、已连接的 PNG、缺图和未使用的 PNG。有缺图时仍会生成对应材质槽。
 
-如果 Painter 导出 PNG 时使用了新的 Texture Set 名，在 **PNG 纹理集别名** 中按行填写 `Painter槽名=PNG纹理集名`。
+渲染副本引用原 PNG，移动文件时需保持贴图路径可访问。如果 Painter 导出 PNG 时使用了新的 Texture Set 名，在 **PNG 纹理集别名** 中按行填写 `Painter槽名=PNG纹理集名`。
 
 ## 致谢
 

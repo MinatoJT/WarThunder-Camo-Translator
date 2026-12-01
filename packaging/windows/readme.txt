@@ -13,4 +13,6 @@ Camo Translator
 
 如果漏选了 Reused 的面，修好源模型并重新生成 Painter 模型。在原 Painter 项目的「编辑 → 项目配置」中选择新模型，勾选「保留模型上的笔刷位置」。检查 2D 笔刷和几何体遮罩后，再导出 PNG。
 
+在「生成渲染用模型」中选择 Painter FBX 或 OBJ 和本机的 Blender 程序。工具读取 Painter PNG，按材质槽和 UDIM 分配贴图，生成 Render.fbx、Render.blend 和 render-report.json。Blender 用的法线格式可选 DirectX 或 OpenGL。报告会列出已链接的贴图和缺图。渲染副本会引用原 PNG。
+
 如果反馈问题，请附上车型、导出时选的 Camo 缩放比例、导出报告和游戏内截图。
