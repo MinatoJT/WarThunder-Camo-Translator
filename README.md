@@ -15,8 +15,6 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 
 **3.提交PR**
 
-维护、回归测试和 Windows 安装包构建见 [交接文档](HANDOFF.md)。
-
 ## 三步上手
 
 1. **准备模型。** 把想独立上色的，原来有uv复用的零件合并到一个名为 `Reused` 的对象，保留原 UV 和材质槽。在工具里选择游戏目录、载具和源模型，填写项目保存位置，点击 **生成 Painter 模型**。工具会生成 `Painter.fbx` 或 `Painter.obj`，并创建 `Painter PNG` 文件夹。
