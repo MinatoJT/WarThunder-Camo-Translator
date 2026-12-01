@@ -13,6 +13,7 @@ mod raster;
 pub mod render;
 pub mod scene;
 mod skin_output;
+pub mod uv2;
 
 use anyhow::{Context, Result, ensure};
 use std::fs;

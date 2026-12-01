@@ -14,6 +14,12 @@ pub enum Progress<'a> {
         nodes: usize,
         removable: usize,
     },
+    ScanUv2,
+    Uv2Summary {
+        scale_percent: u16,
+        pairs: usize,
+        reused_pairs: usize,
+    },
     SeparateUvIslands,
     WritePainterMesh,
     ReadProject,
@@ -58,6 +64,15 @@ impl fmt::Display for Progress<'_> {
                     "{nodes} default hidden nodes, {removable} removable source triangles"
                 )
             }
+            Self::ScanUv2 => f.write_str("Checking for overlapping camouflage UV2"),
+            Self::Uv2Summary {
+                scale_percent,
+                pairs,
+                reused_pairs,
+            } => write!(
+                f,
+                "UV2 at {scale_percent}%: {pairs} overlapping pairs, {reused_pairs} involving Reused"
+            ),
             Self::SeparateUvIslands => f.write_str("Arranging Reused UVs for independent painting"),
             Self::WritePainterMesh => f.write_str("Exporting the Painter mesh"),
             Self::ReadProject => f.write_str("Reading project"),

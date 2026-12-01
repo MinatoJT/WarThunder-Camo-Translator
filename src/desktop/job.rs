@@ -6,11 +6,13 @@ use camo_translator::{
     prepare::{self, PrepareRequest},
     progress::Progress,
     render::{self, NormalFormat, RenderRequest},
+    uv2::{OverlapCoverage, Uv2Report, Uv2Scan},
     visibility::{HiddenFaces, VisibilityReport},
 };
 use eframe::egui;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,6 +30,7 @@ pub enum Job {
         vehicle: InstalledVehicle,
         c4dpy: Option<PathBuf>,
         out: PathBuf,
+        camo_scale_percent: u16,
     },
     Export {
         project: PathBuf,
@@ -52,7 +55,25 @@ pub enum Event {
         report: VisibilityReport,
         reply: Sender<Option<HiddenFaces>>,
     },
+    ReviewUv2 {
+        scan: Arc<Uv2Scan>,
+        report: Arc<Uv2Report>,
+        reply: Sender<Uv2Action>,
+    },
+    Uv2Checked(Arc<Uv2Report>),
+    Uv2Coverage {
+        index: usize,
+        coverage: Option<OverlapCoverage>,
+    },
     Finished(Result<Option<PathBuf>, Message>),
+}
+
+#[derive(Clone, Copy)]
+pub enum Uv2Action {
+    Check(u16),
+    Preview(usize),
+    Continue,
+    Cancel,
 }
 
 impl Job {
@@ -60,6 +81,7 @@ impl Job {
         self,
         progress: impl FnMut(Progress<'_>),
         review: impl FnOnce(&VisibilityReport) -> Result<Option<HiddenFaces>>,
+        review_uv2: impl FnOnce(Uv2Scan, Arc<Uv2Report>) -> Result<Option<Arc<Uv2Report>>>,
     ) -> Result<Option<PathBuf>> {
         match self {
             Self::Prepare {
@@ -69,7 +91,8 @@ impl Job {
                 vehicle,
                 c4dpy,
                 out,
-            } => prepare::prepare_with_review(
+                camo_scale_percent,
+            } => prepare::prepare_with_uv2_review(
                 PrepareRequest {
                     name: project,
                     source: &scene,
@@ -78,8 +101,10 @@ impl Job {
                     c4dpy: c4dpy.as_deref(),
                     out: &out,
                 },
+                camo_scale_percent,
                 progress,
                 review,
+                review_uv2,
             ),
             Self::Export {
                 project,
@@ -122,6 +147,7 @@ impl Job {
                         step,
                         Progress::ReusedUvWarning { .. }
                             | Progress::CamoUvConflict(_)
+                            | Progress::Uv2Summary { .. }
                             | Progress::RenderSummary { .. }
                     ) {
                         Event::Note(text)
@@ -163,8 +189,47 @@ impl Job {
                     let _ = tx.send(Event::Note(detail));
                     Ok(choice)
                 };
+                let review_uv2 = |scan: Uv2Scan, mut report: Arc<Uv2Report>| {
+                    if report.scanned_triangles == 0 && report.reused_without_uv2 == 0 {
+                        return Ok(Some(report));
+                    }
+                    let scan = Arc::new(scan);
+                    let (reply, actions) = mpsc::channel();
+                    if tx
+                        .send(Event::ReviewUv2 {
+                            scan: Arc::clone(&scan),
+                            report: Arc::clone(&report),
+                            reply,
+                        })
+                        .is_err()
+                    {
+                        return Ok(None);
+                    }
+                    ctx.request_repaint();
+                    while let Ok(action) = actions.recv() {
+                        match action {
+                            Uv2Action::Check(scale) => {
+                                report = Arc::new(scan.check(scale)?);
+                                if tx.send(Event::Uv2Checked(Arc::clone(&report))).is_err() {
+                                    return Ok(None);
+                                }
+                                ctx.request_repaint();
+                            }
+                            Uv2Action::Preview(index) => {
+                                let coverage = scan.coverage(&report, index);
+                                if tx.send(Event::Uv2Coverage { index, coverage }).is_err() {
+                                    return Ok(None);
+                                }
+                                ctx.request_repaint();
+                            }
+                            Uv2Action::Continue => return Ok(Some(report)),
+                            Uv2Action::Cancel => break,
+                        }
+                    }
+                    Ok(None)
+                };
                 let result = self
-                    .run(progress, review)
+                    .run(progress, review, review_uv2)
                     .map_err(|error| Message::diagnostic(format!("{error:#}")));
                 let _ = tx.send(Event::Finished(result));
                 ctx.request_repaint();
@@ -179,6 +244,16 @@ fn progress_message(progress: Progress<'_>) -> Message {
         Progress::ScanDefaultHiddenFaces => "读取游戏默认隐藏节点".into(),
         Progress::DefaultHiddenFaces { nodes, removable } => {
             format!("游戏声明 {nodes} 个默认隐藏节点，找到 {removable} 个可移除三角面")
+        }
+        Progress::ScanUv2 => "扫描游戏 Camo UV2 重叠".into(),
+        Progress::Uv2Summary {
+            scale_percent,
+            pairs,
+            reused_pairs,
+        } => {
+            format!(
+                "UV2 在 {scale_percent}% 下有 {pairs} 组重叠，其中 {reused_pairs} 组涉及 Reused。"
+            )
         }
         Progress::MatchCamouflage(_) => "匹配游戏模型、材质和迷彩 UV".into(),
         Progress::FaceMatches { matched, total } => format!("已匹配 {matched} / {total} 个三角面"),

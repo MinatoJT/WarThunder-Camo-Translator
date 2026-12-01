@@ -1,4 +1,5 @@
 use crate::materials::{SkinProfile, TextureBinding};
+use crate::uv2::Uv2Report;
 use crate::vehicle::Vehicle;
 use crate::visibility::VisibilityReport;
 use anyhow::{Context, Result, ensure};
@@ -84,6 +85,8 @@ pub struct PrepareReport<'a> {
     pub slots: Vec<SlotInfo<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_faces: Option<&'a VisibilityReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uv2_overlaps: Option<&'a Uv2Report>,
 }
 
 pub fn tile_offset(tile: u16) -> Uv {
@@ -246,6 +249,7 @@ impl Project {
             objects: &self.scene.objects,
             slots,
             hidden_faces: None,
+            uv2_overlaps: None,
         })
     }
 }

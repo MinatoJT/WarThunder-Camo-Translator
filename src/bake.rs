@@ -3,7 +3,7 @@ use crate::dds::{material_pixel, write_rgba};
 use crate::materials::{SkinProfile, TextureBinding};
 use crate::progress::Progress;
 use crate::raster::{interpolate, pad_edges, texel, triangle};
-use crate::scene::{Face, Project, Uv, write_json};
+use crate::scene::{Face, Project, TriangleUv, Uv, write_json};
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use image::{ImageReader, RgbaImage};
@@ -18,6 +18,15 @@ pub const CAMO_SCALE_PERCENTS: [u16; 21] = [
     20, 28, 36, 44, 52, 60, 68, 76, 84, 92, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200,
 ];
 pub const DEFAULT_CAMO_SCALE_PERCENT: u16 = 200;
+
+pub(crate) fn scale_camo_uv(uv: TriangleUv, percent: u16) -> TriangleUv {
+    if percent == DEFAULT_CAMO_SCALE_PERCENT {
+        return uv;
+    }
+    // The stored UV2 is for 200%. The game scales around the center of the tile.
+    let scale = f32::from(DEFAULT_CAMO_SCALE_PERCENT) / f32::from(percent);
+    uv.map(|point| point.map(|axis| (axis - 0.5) * scale + 0.5))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ValueEnum)]
 #[serde(rename_all = "kebab-case")]
@@ -311,7 +320,7 @@ impl Base {
 
 struct Camo {
     size: u32,
-    uv_scale: f32,
+    scale_percent: u16,
     color: Vec<u8>,
     order: Vec<u8>,
     depth: Vec<f32>,
@@ -323,7 +332,7 @@ impl Camo {
         let count = (size as usize).pow(2);
         Self {
             size,
-            uv_scale: f32::from(DEFAULT_CAMO_SCALE_PERCENT) / f32::from(scale_percent),
+            scale_percent,
             color: [57, 61, 71, 255].repeat(count),
             order: vec![0; count],
             depth: vec![f32::NEG_INFINITY; count],
@@ -345,12 +354,7 @@ impl Camo {
                 continue;
             }
             let Some(uv2) = face.camo else { continue };
-            // Stored UV2 matches 200%. The game scales around the center of the tile.
-            let uv2 = if self.uv_scale == 1.0 {
-                uv2
-            } else {
-                uv2.map(|uv| uv.map(|axis| (axis - 0.5) * self.uv_scale + 0.5))
-            };
+            let uv2 = scale_camo_uv(uv2, self.scale_percent);
             let map = &textures[&face.tile].base;
             triangle(uv2, self.size, |i, weights| {
                 let original = interpolate(face.original, weights);

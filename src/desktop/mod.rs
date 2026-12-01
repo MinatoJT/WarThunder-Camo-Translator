@@ -4,7 +4,9 @@ mod forms;
 mod game_directory;
 mod job;
 mod locale;
+mod model_preview;
 mod theme;
+mod uv2_review;
 mod vehicle_cache;
 mod vehicle_picker;
 mod visibility_review;
@@ -26,6 +28,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
+use uv2_review::Uv2Review;
 use visibility_review::VisibilityReview;
 
 const TITLE: &str = "Camo Translator";
@@ -171,9 +174,30 @@ struct Running {
     events: Receiver<Event>,
     steps: VecDeque<Message>,
     notes: Vec<Message>,
-    review: Option<VisibilityReview>,
+    review: Option<PrepareReview>,
     started: Instant,
     closing: bool,
+}
+
+enum PrepareReview {
+    Hidden(VisibilityReview),
+    Uv2(Box<Uv2Review>),
+}
+
+impl PrepareReview {
+    fn cancel(self) {
+        match self {
+            Self::Hidden(review) => review.cancel(),
+            Self::Uv2(review) => review.cancel(),
+        }
+    }
+
+    fn show(&mut self, ctx: &Context, language: Language) -> bool {
+        match self {
+            Self::Hidden(review) => review.show(ctx, language),
+            Self::Uv2(review) => review.show(ctx, language),
+        }
+    }
 }
 
 enum Notice {
@@ -246,7 +270,30 @@ impl Desktop {
                     if running.closing {
                         review.cancel();
                     } else {
-                        running.review = Some(review);
+                        running.review = Some(PrepareReview::Hidden(review));
+                    }
+                }
+                Ok(Event::ReviewUv2 {
+                    scan,
+                    report,
+                    reply,
+                }) => {
+                    if running.closing {
+                        let _ = reply.send(job::Uv2Action::Cancel);
+                    } else {
+                        running.review = Some(PrepareReview::Uv2(Box::new(Uv2Review::new(
+                            scan, report, reply,
+                        ))));
+                    }
+                }
+                Ok(Event::Uv2Checked(report)) => {
+                    if let Some(PrepareReview::Uv2(review)) = &mut running.review {
+                        review.set_report(report);
+                    }
+                }
+                Ok(Event::Uv2Coverage { index, coverage }) => {
+                    if let Some(PrepareReview::Uv2(review)) = &mut running.review {
+                        review.set_coverage(index, coverage);
                     }
                 }
                 Ok(Event::Finished(result)) => {
@@ -289,7 +336,7 @@ impl Desktop {
 
     fn start(&mut self, ctx: &Context) {
         let job = match self.tab {
-            Tab::Prepare => self.prepare.job(),
+            Tab::Prepare => self.prepare.job(self.export.camo_scale_percent()),
             Tab::Export => self.export.job(),
             Tab::Render => self.render.job(),
         };

@@ -14,11 +14,15 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 **2.添加bug修复或额外功能**
 
 **3.提交PR**
+当前源码版本为 **v0.5.0**。维护、回归测试和 Windows 安装包构建见 [交接文档](HANDOFF.md)。
+
 ## 三步上手
 
 1. **准备模型。** 把想独立上色的，原来有uv复用的零件合并到一个名为 `Reused` 的对象，保留原 UV 和材质槽。在工具里选择游戏目录、载具和源模型，填写项目保存位置，点击 **生成 Painter 模型**。工具会生成 `Painter.fbx` 或 `Painter.obj`，并创建 `Painter PNG` 文件夹。
 2. **在 Substance 3D Painter 绘制。** 用生成的模型新建工程，启用 **UV 平铺工作流（UDIM）**，选择保留每种材质的 UV 平铺布局，关闭自动展开。画完将带 UDIM 编号的 8 位 PNG 导出到项目的 `Painter PNG` 文件夹。[Painter 设置截图](assets/painter-settings.png)
 3. **导出到游戏。** 回到工具的 **导出涂装** 页，选择 **使用游戏 UserSkins**，填写输出文件夹名并点击 **导出涂装**。工具会自动创建 `UserSkins` 子文件夹，写入 DDS 贴图和 `.blk` 配置。在游戏内刷新自定义涂装并选用它。
+
+生成模型前可以在 **UV2 复用检查** 中预览重叠部位、按重叠面积排序，并试选游戏 Camo 缩放比例。确认的比例会带到导出页。如果漏选了要放进 `Reused` 的面，可以修好源模型并重新生成，在原 Painter 项目的 **编辑 → 项目配置** 中换模并勾选 **保留模型上的笔刷位置**。[换模设置截图](assets/painter-reimport.png)
 
 ## 生成渲染用模型
 
@@ -71,7 +75,7 @@ $game = 'D:\Games\War Thunder'
 | `Painter.fbx` 或 `Painter.obj` | 导入 Painter 的模型。OBJ 的 `Painter.mtl` 提供原材质槽名。 |
 | `Painter PNG` | Painter 的 PNG 导出目录。 |
 | `project.json` | 保存对象、材质槽、载具贴图绑定及原 UV、Painter UV 和游戏 UV2 的对应。 |
-| `prepare-report.json` | 列出对象、每槽需要的 UDIM、DDS 文件名、UV2 匹配和默认隐藏面的扫描结果。 |
+| `prepare-report.json` | 列出对象、各槽所需 UDIM、DDS 文件名、默认隐藏面及指定缩放下的 UV2 重叠。 |
 
 在 Painter 新建工程时启用 **Use UV Tile workflow**，选择按材质保留 UV Tile 布局，使用生成的 UV。每个对象仍可单独选为 Geometry Mask。C4D 输入需要已保存的多边形模型和可运行的 `c4dpy`。OBJ 输入支持带原 UV 的三角面和四边面。工具用实际原 UV 和位置匹配游戏面，以米为单位，并识别常见的坐标轴方向。
 

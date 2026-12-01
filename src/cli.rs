@@ -50,6 +50,9 @@ enum Commands {
         /// Keep or remove faces confirmed hidden in the game's default configuration.
         #[arg(long, value_enum, default_value = "keep")]
         hidden_faces: HiddenFaces,
+        /// Game camouflage scale used for the UV2 overlap check.
+        #[arg(long = "camo-scale", default_value_t = DEFAULT_CAMO_SCALE_PERCENT)]
+        camo_scale_percent: u16,
     },
     /// Reproject Painter PNGs into the game's DDS textures.
     Export {
@@ -129,11 +132,12 @@ pub fn run() -> Result<()> {
             c4dpy,
             out,
             hidden_faces,
+            camo_scale_percent,
         } => {
             ensure!(!name.trim().is_empty(), "The project name is empty");
             let catalog = Catalog::scan(&game_root)?;
             let vehicle = catalog.vehicle(&vehicle)?;
-            let target = prepare::prepare_with_review(
+            let target = prepare::prepare_with_uv2_review(
                 PrepareRequest {
                     name,
                     source: &scene,
@@ -142,6 +146,7 @@ pub fn run() -> Result<()> {
                     c4dpy: c4dpy.as_deref(),
                     out: &out,
                 },
+                camo_scale_percent,
                 |step| eprintln!("{step}"),
                 |report| {
                     for group in &report.groups {
@@ -159,6 +164,7 @@ pub fn run() -> Result<()> {
                     }
                     Ok(Some(hidden_faces))
                 },
+                |_, report| Ok(Some(report)),
             )
             .context("Preparing a Camo Translator project")?;
             if let Some(target) = target {

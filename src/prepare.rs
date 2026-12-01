@@ -1,15 +1,18 @@
 use crate::atlas;
+use crate::bake::DEFAULT_CAMO_SCALE_PERCENT;
 use crate::catalog::{Catalog, InstalledVehicle, unit_config};
 use crate::game;
 use crate::materials::ModelMaterials;
 use crate::obj::Obj;
 use crate::progress::Progress;
 use crate::scene::{Project, SCHEMA, Scene, read_json, write_json};
+use crate::uv2::{Uv2Report, Uv2Scan};
 use crate::visibility::{HiddenFaces, VisibilityReport, VisibilityScan, default_nodes};
 use anyhow::{Context, Result, ensure};
 use std::fs;
 use std::path::{Path, PathBuf, absolute};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 pub const PAINTER_PNG_DIR: &str = "Painter PNG";
@@ -187,8 +190,24 @@ pub struct PrepareRequest<'a> {
 
 pub fn prepare_with_review(
     request: PrepareRequest<'_>,
+    progress: impl FnMut(Progress<'_>),
+    review: impl FnOnce(&VisibilityReport) -> Result<Option<HiddenFaces>>,
+) -> Result<Option<PathBuf>> {
+    prepare_with_uv2_review(
+        request,
+        DEFAULT_CAMO_SCALE_PERCENT,
+        progress,
+        review,
+        |_, report| Ok(Some(report)),
+    )
+}
+
+pub fn prepare_with_uv2_review(
+    request: PrepareRequest<'_>,
+    camo_scale_percent: u16,
     mut progress: impl FnMut(Progress<'_>),
     review: impl FnOnce(&VisibilityReport) -> Result<Option<HiddenFaces>>,
+    review_uv2: impl FnOnce(Uv2Scan, Arc<Uv2Report>) -> Result<Option<Arc<Uv2Report>>>,
 ) -> Result<Option<PathBuf>> {
     let PrepareRequest {
         name,
@@ -218,6 +237,8 @@ pub fn prepare_with_review(
         matched,
         mut skin,
         visibility,
+        node_names,
+        mut face_nodes,
     } = game::attach(&mut scene, vehicle, &materials, &hidden_nodes)?;
     progress(Progress::FaceMatches {
         matched,
@@ -233,9 +254,28 @@ pub fn prepare_with_review(
     };
     if choice == HiddenFaces::Remove {
         scan.remove_from(&mut scene)?;
+        scan.retain_visible_faces(&mut face_nodes);
         skin.slots.retain(|name, _| scene.slots.contains(name));
         scan.report.removed_triangles = scan.report.removable_triangles;
     }
+
+    progress(Progress::ScanUv2);
+    let uv2 = Uv2Scan::new(&scene, &skin, |index| {
+        face_nodes[index].map(|node| node_names[node].as_str())
+    });
+    let uv2_report = Arc::new(uv2.check(camo_scale_percent)?);
+    let Some(uv2_report) = review_uv2(uv2, uv2_report)? else {
+        return Ok(None);
+    };
+    progress(Progress::Uv2Summary {
+        scale_percent: uv2_report.scale_percent,
+        pairs: uv2_report.overlaps.len(),
+        reused_pairs: uv2_report
+            .overlaps
+            .iter()
+            .filter(|pair| pair.reused_sides() > 0)
+            .count(),
+    });
 
     progress(Progress::SeparateUvIslands);
     let reused: Vec<_> = scene
@@ -260,6 +300,7 @@ pub fn prepare_with_review(
     write_json(&stage.path().join("project.json"), &project, false)?;
     let mut report = project.report()?;
     report.hidden_faces = Some(&scan.report);
+    report.uv2_overlaps = Some(&uv2_report);
     write_json(&stage.path().join("prepare-report.json"), &report, true)?;
 
     progress(Progress::WritePainterMesh);

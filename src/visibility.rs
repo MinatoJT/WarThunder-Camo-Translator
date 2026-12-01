@@ -147,8 +147,7 @@ impl VisibilityScan {
             self.report.can_remove(),
             "移除默认隐藏面后没有可导出的模型面"
         );
-        let mut remove = self.remove.iter();
-        scene.faces.retain(|_| !remove.next().copied().unwrap());
+        self.retain_visible_faces(&mut scene.faces);
         let mut used = vec![false; scene.slots.len()];
         for face in &scene.faces {
             used[face.slot] = true;
@@ -164,6 +163,12 @@ impl VisibilityScan {
             face.slot = remap[face.slot];
         }
         Ok(())
+    }
+
+    pub(crate) fn retain_visible_faces<T>(&self, values: &mut Vec<T>) {
+        assert_eq!(values.len(), self.remove.len());
+        let mut remove = self.remove.iter();
+        values.retain(|_| !remove.next().copied().unwrap());
     }
 }
 

@@ -26,6 +26,7 @@ struct StockFace<'a> {
     base: TriangleUv,
     camo: Option<TriangleUv>,
     texture: Option<&'a TextureBinding>,
+    node_index: usize,
     hidden_node: Option<usize>,
 }
 
@@ -53,6 +54,7 @@ struct StockPart<'mesh, 'a> {
     buffers: &'mesh [VData],
     bindings: &'a [Option<TextureBinding>],
     transform: Option<&'mesh [f32; 16]>,
+    node_index: usize,
     hidden_node: Option<usize>,
 }
 
@@ -99,6 +101,7 @@ fn record_part<'a>(
                 base,
                 camo,
                 texture: binding,
+                node_index: part.node_index,
                 hidden_node: part.hidden_node,
             });
         }
@@ -110,7 +113,7 @@ fn stock_faces<'a>(
     vehicle: &InstalledVehicle,
     materials: &'a ModelMaterials,
     default_hidden: &[String],
-) -> Result<StockIndex<'a>> {
+) -> Result<(StockIndex<'a>, Vec<String>)> {
     let bytes = wt_unpack::vehicle::map(&vehicle.pack)
         .with_context(|| format!("Opening game model {}", vehicle.pack.display()))?;
     let pack = GrpPack::parse(&bytes).context("Reading the game's GRP")?;
@@ -134,6 +137,7 @@ fn stock_faces<'a>(
         .first()
         .context("The game model has no geometry")?;
     let mut faces = StockIndex::new();
+    let mut node_names = Vec::with_capacity(lod.rigids.len() + lod.skins.len());
     let hidden_node = |name: &str| {
         default_hidden
             .iter()
@@ -152,11 +156,13 @@ fn stock_faces<'a>(
                 buffers: &model.vdata,
                 bindings: &materials.rigid,
                 transform,
+                node_index: node_names.len(),
                 hidden_node: hidden_node(&rigid.node),
             },
             &mut rigid_buffers,
             &mut faces,
         )?;
+        node_names.push(rigid.node.clone());
     }
     let mut skin_buffers = vec![None; model.skin_vdata.len()];
     for skin in &lod.skins {
@@ -168,20 +174,23 @@ fn stock_faces<'a>(
                 buffers: &model.skin_vdata,
                 bindings: &materials.skin,
                 transform: None,
+                node_index: node_names.len(),
                 hidden_node: hidden_node(&skin.node),
             },
             &mut skin_buffers,
             &mut faces,
         )?;
+        node_names.push(skin.node.clone());
     }
     ensure!(!faces.is_empty(), "The game mesh has no triangles");
-    Ok(faces)
+    Ok((faces, node_names))
 }
 
 #[derive(Clone, Copy)]
 struct Hit<'a> {
     camo: Option<TriangleUv>,
     texture: Option<&'a TextureBinding>,
+    node_index: usize,
     hidden_node: Option<usize>,
 }
 
@@ -230,6 +239,7 @@ fn match_face<'a>(
                             best = Some(Hit {
                                 camo: stock.camo.map(|uv| order.map(|i| uv[i])),
                                 texture: stock.texture,
+                                node_index: stock.node_index,
                                 hidden_node: stock.hidden_node,
                             });
                         }
@@ -310,6 +320,8 @@ pub(crate) struct Attachment {
     pub matched: usize,
     pub skin: SkinProfile,
     pub visibility: Vec<FaceVisibility>,
+    pub node_names: Vec<String>,
+    pub face_nodes: Vec<Option<usize>>,
 }
 
 pub(crate) fn attach(
@@ -318,16 +330,18 @@ pub(crate) fn attach(
     materials: &ModelMaterials,
     default_hidden: &[String],
 ) -> Result<Attachment> {
-    let index = stock_faces(vehicle, materials, default_hidden)?;
+    let (index, node_names) = stock_faces(vehicle, materials, default_hidden)?;
     let basis = fit_basis(scene, &index);
     let legacy = Vehicle::from_unit(&vehicle.id);
     let candidates = materials.candidates();
     let mut votes = vec![BTreeMap::<String, usize>::new(); scene.slots.len()];
     let mut matched = 0;
     let mut visibility = vec![FaceVisibility::Other; scene.faces.len()];
-    for (face, state) in scene.faces.iter_mut().zip(&mut visibility) {
+    let mut face_nodes = vec![None; scene.faces.len()];
+    for (index_in_scene, (face, state)) in scene.faces.iter_mut().zip(&mut visibility).enumerate() {
         if let Some((hit, classified)) = match_face(&index, face, basis) {
             *state = classified;
+            face_nodes[index_in_scene] = Some(hit.node_index);
             matched += 1;
             if let Some(binding) = hit.texture {
                 *votes[face.slot].entry(binding.color.clone()).or_default() += 1;
@@ -378,6 +392,8 @@ pub(crate) fn attach(
         matched,
         skin: profile,
         visibility,
+        node_names,
+        face_nodes,
     })
 }
 
@@ -398,6 +414,7 @@ mod tests {
                     base: hidden_uv,
                     camo: None,
                     texture: None,
+                    node_index: 0,
                     hidden_node: Some(0),
                 },
                 StockFace {
@@ -405,6 +422,7 @@ mod tests {
                     base: visible_uv,
                     camo: None,
                     texture: None,
+                    node_index: 1,
                     hidden_node: None,
                 },
             ],

@@ -21,14 +21,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 const SIZES: [u32; 7] = [128, 256, 512, 1024, 2048, 4096, 8192];
+const PAINTER_SETTINGS: &[u8] = include_bytes!("../../assets/painter-settings.png");
+const PAINTER_REIMPORT: &[u8] = include_bytes!("../../assets/painter-reimport.png");
 
 pub struct PrepareForm {
     pub(super) paths: PreparePaths,
     name: String,
     detection: Option<bool>,
     vehicles: VehiclePicker,
-    tutorial: Option<egui::TextureHandle>,
-    show_screenshot: bool,
+    tutorial: GuideImage,
 }
 
 impl PrepareForm {
@@ -51,8 +52,7 @@ impl PrepareForm {
             name: String::new(),
             detection: None,
             vehicles: VehiclePicker::default(),
-            tutorial: None,
-            show_screenshot: false,
+            tutorial: GuideImage::default(),
         }
     }
 
@@ -166,40 +166,23 @@ impl PrepareForm {
         ui.separator();
         ui.add_space(4.0);
         tutorial_step(ui, "2.", lang.text(
-            "把生成的 Painter 模型导入 Substance Painter，按图设置项目。",
-            "Import the generated Painter model into Substance Painter and use the project settings below.",
+            "在 Substance Painter 中新建项目，选择 PBR - Metallic Roughness Alpha-blend (starter_assets) 模板。导入生成的模型，开启 UV 平铺工作流并保留每种材质的 UV 平铺布局。",
+            "Start a Substance Painter project with PBR - Metallic Roughness Alpha-blend (starter_assets). Import the generated mesh and enable the UV Tile workflow that preserves the tile layout per material.",
         ));
-        match lang {
-            Language::Chinese => self.painter_screenshot(ui),
-            Language::English => {
-                painter_settings(ui, false);
-                if ui.small_button("View Painter Settings").clicked() {
-                    self.show_screenshot = true;
-                }
-            }
-        }
-        if self.show_screenshot {
-            egui::Window::new(lang.text(
-                "Substance Painter 项目设置",
-                "Substance Painter Project Settings",
-            ))
-            .id(egui::Id::new("painter-settings-window"))
-            .open(&mut self.show_screenshot)
-            .resizable(false)
-            .collapsible(false)
-            .show(ui.ctx(), |ui| match lang {
-                Language::Chinese => {
-                    if let Some(texture) = &self.tutorial {
-                        let available = ui.ctx().content_rect().size() - egui::vec2(50.0, 92.0);
-                        let scale = (available.x / texture.size_vec2().x)
-                            .min(available.y / texture.size_vec2().y)
-                            .clamp(0.3, 1.0);
-                        ui.image((texture.id(), texture.size_vec2() * scale));
-                    }
-                }
-                Language::English => painter_settings(ui, true),
-            });
-        }
+        ui.label(theme::note(lang.text(
+            "法线贴图格式选 DirectX，保持自动展开关闭。",
+            "Use DirectX normals and keep Auto-Unwrap off.",
+        )));
+        self.tutorial.show(
+            ui,
+            "painter-settings",
+            PAINTER_SETTINGS,
+            lang.text(
+                "Substance Painter 新项目设置",
+                "Substance Painter New Project Settings",
+            ),
+            lang,
+        );
         ui.add_space(4.0);
         ui.separator();
         ui.add_space(4.0);
@@ -209,33 +192,7 @@ impl PrepareForm {
         ));
     }
 
-    fn painter_screenshot(&mut self, ui: &mut Ui) {
-        const SETTINGS: &[u8] = include_bytes!("../../assets/painter-settings.png");
-        if self.tutorial.is_none() {
-            self.tutorial = image::load_from_memory(SETTINGS).ok().map(|image| {
-                let image = image.into_rgba8();
-                let size = [image.width() as usize, image.height() as usize];
-                ui.ctx().load_texture(
-                    "painter-settings",
-                    egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()),
-                    egui::TextureOptions::LINEAR,
-                )
-            });
-        }
-        if let Some(texture) = &self.tutorial {
-            let width = ui.available_width().min(texture.size_vec2().x);
-            let size = texture.size_vec2() * (width / texture.size_vec2().x);
-            if ui
-                .add(egui::Image::new((texture.id(), size)).sense(egui::Sense::click()))
-                .on_hover_text("点击放大 Painter 设置")
-                .clicked()
-            {
-                self.show_screenshot = true;
-            }
-        }
-    }
-
-    pub fn job(&self) -> Result<Job, Message> {
+    pub fn job(&self, camo_scale_percent: u16) -> Result<Job, Message> {
         let game = required_path(
             &self.paths.game,
             Path::is_dir,
@@ -277,6 +234,7 @@ impl PrepareForm {
             vehicle,
             c4dpy,
             out,
+            camo_scale_percent,
         })
     }
 
@@ -295,7 +253,13 @@ struct ProjectBrief {
     vehicle_name: String,
     #[serde(default)]
     texture_candidates: Vec<TextureBinding>,
+    uv2_overlaps: Option<Uv2Brief>,
     slots: Vec<Slot>,
+}
+
+#[derive(Deserialize)]
+struct Uv2Brief {
+    scale_percent: u16,
 }
 
 #[derive(Deserialize)]
@@ -320,6 +284,7 @@ pub struct ExportForm {
     brief: Option<ProjectBrief>,
     slots: BTreeSet<String>,
     bindings: BTreeMap<String, String>,
+    reimport_guide: GuideImage,
 }
 
 impl ExportForm {
@@ -346,6 +311,7 @@ impl ExportForm {
             brief: None,
             slots: BTreeSet::new(),
             bindings: BTreeMap::new(),
+            reimport_guide: GuideImage::default(),
         };
         form.follow_game(game);
         let saved_textures = form.paths.textures.clone();
@@ -363,6 +329,10 @@ impl ExportForm {
                 self.paths.parent = path_text(&user_skins(&root));
             }
         }
+    }
+
+    pub fn camo_scale_percent(&self) -> u16 {
+        self.camo_scale_percent
     }
 
     pub fn use_project(&mut self, project: &Path) {
@@ -485,6 +455,16 @@ impl ExportForm {
                 "Skins with Camo use the selected scale in-game.",
             )));
         }
+        if let Some(scale) = self.checked_camo_scale()
+            && scale != self.camo_scale_percent
+        {
+            ui.label(theme::note(match lang {
+                Language::Chinese => format!("UV2 报告按 {scale}% 检查。更改比例会改变平铺重叠。"),
+                Language::English => {
+                    format!("UV2 was checked at {scale}%. Changing scale affects tiled overlaps.")
+                }
+            }));
+        }
         ui.add_space(5.0);
         ui.label(theme::label(
             lang.text("原颜色 Alpha", "Original Color Alpha"),
@@ -541,6 +521,47 @@ impl ExportForm {
                         }
                     });
             }
+        });
+        ui.add_space(10.0);
+        self.show_reimport_guide(ui, lang);
+    }
+
+    fn show_reimport_guide(&mut self, ui: &mut Ui, lang: Language) {
+        theme::card().inner_margin(12).show(ui, |ui| {
+            ui.label(theme::label(lang.text("补选 Reused 后保留笔刷", "Keep brush strokes after updating Reused")));
+            let image_width = (ui.available_width() * 0.36).clamp(112.0, 210.0);
+            let text_width = ui.available_width() - image_width - ui.spacing().item_spacing.x;
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(text_width);
+                    for (zh, en) in [
+                        (
+                            "漏选了零件？把它们并入源模型的 Reused 对象，重新生成 Painter.fbx。",
+                            "Missed some parts? Add them to Reused in the source model and generate a new Painter.fbx.",
+                        ),
+                        (
+                            "在原 Painter 项目打开「编辑 → 项目配置」，选新的模型文件，勾选「保留模型上的笔刷位置」，保持自动展开关闭。",
+                            "In the existing Painter project, open Edit → Project Configuration. Select the new mesh, enable Preserve strokes positions on mesh, and keep Auto-Unwrap off.",
+                        ),
+                        (
+                            "检查 2D 笔刷和几何体遮罩，然后重新导出 PNG。回到工具，选新生成的项目导出涂装。",
+                            "Check 2D strokes and geometry masks, then export fresh PNGs. Select the newly prepared project when translating the skin.",
+                        ),
+                    ] {
+                        ui.add(egui::Label::new(theme::note(lang.text(zh, en))).wrap());
+                    }
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(image_width);
+                    self.reimport_guide.show(
+                        ui,
+                        "painter-reimport",
+                        PAINTER_REIMPORT,
+                        lang.text("Substance Painter 项目配置", "Substance Painter Project Configuration"),
+                        lang,
+                    );
+                });
+            });
         });
     }
 
@@ -757,6 +778,9 @@ impl ExportForm {
         } else {
             read_json::<ProjectBrief>(&folder.join("prepare-report.json")).ok()
         };
+        if let Some(scale) = self.checked_camo_scale() {
+            self.camo_scale_percent = scale;
+        }
         self.slots = self
             .brief
             .iter()
@@ -773,6 +797,15 @@ impl ExportForm {
             self.name = format!("{}-skin", brief.project);
         }
     }
+
+    fn checked_camo_scale(&self) -> Option<u16> {
+        self.brief
+            .as_ref()?
+            .uv2_overlaps
+            .as_ref()
+            .map(|uv2| uv2.scale_percent)
+            .filter(|value| CAMO_SCALE_PERCENTS.contains(value))
+    }
 }
 
 fn tutorial_step(ui: &mut Ui, number: &str, text: &str) {
@@ -785,39 +818,50 @@ fn tutorial_step(ui: &mut Ui, number: &str, text: &str) {
     });
 }
 
-fn painter_settings(ui: &mut Ui, expanded: bool) {
-    theme::card()
-        .fill(theme::BACK)
-        .inner_margin(9)
-        .show(ui, |ui| {
-            if expanded {
-                ui.set_min_width(335.0);
-            } else {
-                ui.set_min_width(ui.available_width());
-            }
-            setting(ui, "Document Resolution", "4096");
-            setting(ui, "Normal Map Format", "DirectX");
-            if expanded {
-                setting(ui, "Compute Tangent Space Per Fragment", "Off");
-            }
-            setting(ui, "UV Tile Workflow", "On");
-            ui.label(theme::note(
-                "Preserve UV Tile layout per material and enable painting across tiles.",
-            ));
-            if expanded {
-                setting(ui, "Import Cameras", "On");
-                setting(ui, "Auto-Unwrap", "Off");
-            }
-        });
+#[derive(Default)]
+struct GuideImage {
+    texture: Option<egui::TextureHandle>,
+    zoomed: bool,
 }
 
-fn setting(ui: &mut Ui, label: &str, value: &str) {
-    ui.horizontal(|ui| {
-        ui.label(theme::note(label));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(theme::label(value).size(13.0));
-        });
-    });
+impl GuideImage {
+    fn show(&mut self, ui: &mut Ui, id: &str, png: &[u8], title: &str, lang: Language) {
+        if self.texture.is_none()
+            && let Ok(image) = image::load_from_memory(png)
+        {
+            let image = image.into_rgba8();
+            self.texture = Some(ui.ctx().load_texture(
+                id,
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [image.width() as usize, image.height() as usize],
+                    image.as_raw(),
+                ),
+                egui::TextureOptions::LINEAR,
+            ));
+        }
+        let Some(texture) = &self.texture else { return };
+        let native = texture.size_vec2();
+        let size = native * (ui.available_width() / native.x).min(1.0);
+        if ui
+            .add(egui::Image::new((texture.id(), size)).sense(egui::Sense::click()))
+            .on_hover_text(lang.text("点击放大", "Click to enlarge"))
+            .clicked()
+        {
+            self.zoomed = true;
+        }
+        if self.zoomed {
+            egui::Window::new(title)
+                .id(egui::Id::new(id))
+                .open(&mut self.zoomed)
+                .resizable(false)
+                .collapsible(false)
+                .show(ui.ctx(), |ui| {
+                    let space = ui.ctx().content_rect().size() - egui::vec2(50.0, 92.0);
+                    let scale = (space.x / native.x).min(space.y / native.y).min(1.0);
+                    ui.image((texture.id(), native * scale));
+                });
+        }
+    }
 }
 
 fn size_field(ui: &mut Ui, id: &str, label: &str, value: &mut u32, same_size: Option<&str>) {
