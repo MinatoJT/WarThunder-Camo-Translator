@@ -61,45 +61,13 @@ pub(crate) struct ModelMaterials {
 
 impl ModelMaterials {
     pub fn read(game: &Path, vehicle: &InstalledVehicle) -> Result<Self> {
-        for dir in ["patch/content/base/res", "content/base/res"] {
-            let path = game.join(dir).join("dynModelDesc.bin");
-            let bytes = match fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => {
-                    return Err(error).with_context(|| format!("Opening {}", path.display()));
-                }
-            };
-            let root =
-                blk::parse(&bytes, None).with_context(|| format!("Reading {}", path.display()))?;
-            if let Some(model) = root
-                .blocks
-                .iter()
-                .find(|model| model.name.eq_ignore_ascii_case(&vehicle.model))
-            {
-                return Ok(Self::from_descriptor(model, vehicle.family));
-            }
-        }
-        anyhow::bail!("No material information for game model {}", vehicle.model)
+        let model = read_model_descriptor(game, &vehicle.model)?;
+        Ok(Self::from_descriptor(&model, vehicle.family))
     }
 
     fn from_descriptor(model: &Block, family: Family) -> Self {
         let child = |name: &str| model.blocks.iter().find(|block| block.name == name);
-        let texture_names = child("tex")
-            .map(|block| {
-                block
-                    .params
-                    .iter()
-                    .map(|(_, value)| match value {
-                        Value::Str(name) => {
-                            let name = name.split('*').next().unwrap_or_default();
-                            identifier(name).then(|| name.to_owned())
-                        }
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let texture_names = model_texture_names(model);
         let bindings = |name: &str| {
             child(name)
                 .into_iter()
@@ -113,14 +81,7 @@ impl ModelMaterials {
                         return None;
                     }
                     let tex = |key: &str| {
-                        material
-                            .params
-                            .iter()
-                            .find_map(|(name, value)| match value {
-                                Value::Int(index) if name == key => usize::try_from(*index).ok(),
-                                _ => None,
-                            })
-                            .and_then(|index| texture_names.get(index).cloned().flatten())
+                        material_texture(material, &texture_names, key).map(str::to_owned)
                     };
                     let color = tex("t0")?;
                     let normal = tex("t2").filter(|name| name.to_ascii_lowercase().ends_with("_n"));
@@ -166,6 +127,59 @@ impl ModelMaterials {
         }
         bindings.into_values().cloned().collect()
     }
+}
+
+pub(crate) fn read_model_descriptor(game: &Path, name: &str) -> Result<Block> {
+    for dir in ["patch/content/base/res", "content/base/res"] {
+        let path = game.join(dir).join("dynModelDesc.bin");
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).with_context(|| format!("Opening {}", path.display())),
+        };
+        let root =
+            blk::parse(&bytes, None).with_context(|| format!("Reading {}", path.display()))?;
+        if let Some(model) = root
+            .blocks
+            .into_iter()
+            .find(|model| model.name.eq_ignore_ascii_case(name))
+        {
+            return Ok(model);
+        }
+    }
+    anyhow::bail!("No material information for game model {name}")
+}
+
+pub(crate) fn model_texture_names(model: &Block) -> Vec<Option<String>> {
+    model
+        .blocks
+        .iter()
+        .find(|block| block.name == "tex")
+        .into_iter()
+        .flat_map(|block| &block.params)
+        .map(|(_, value)| match value {
+            Value::Str(name) => {
+                let name = name.split('*').next().unwrap_or_default();
+                identifier(name).then(|| name.to_owned())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+pub(crate) fn material_texture<'a>(
+    material: &Block,
+    names: &'a [Option<String>],
+    key: &str,
+) -> Option<&'a str> {
+    let index = material
+        .params
+        .iter()
+        .find_map(|(name, value)| match value {
+            Value::Int(index) if name == key => usize::try_from(*index).ok(),
+            _ => None,
+        })?;
+    names.get(index)?.as_deref()
 }
 
 pub(crate) fn choose_binding(

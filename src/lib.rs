@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod cli;
 pub mod color_adjustment;
 pub mod dds;
+pub mod extract;
 mod fbx;
 mod game;
 pub mod materials;

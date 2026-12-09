@@ -18,6 +18,12 @@ pub(super) struct PreparePaths {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
+pub(super) struct ExtractPaths {
+    pub parent: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
 pub(super) struct ExportPaths {
     pub project: String,
     pub textures: String,
@@ -39,6 +45,7 @@ pub(super) struct RenderPaths {
 #[derive(Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(default)]
 pub(super) struct Defaults {
+    pub extract: ExtractPaths,
     pub prepare: PreparePaths,
     pub export: ExportPaths,
     pub render: RenderPaths,

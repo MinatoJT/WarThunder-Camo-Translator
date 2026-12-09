@@ -3,6 +3,14 @@ use std::path::Path;
 
 #[derive(Clone, Copy, Debug)]
 pub enum Progress<'a> {
+    ReadVehicleMesh,
+    ReadVehicleTextures,
+    VehicleTextureMissing(&'a str),
+    PackVehicleModel,
+    VehicleArchive {
+        triangles: usize,
+        textures: usize,
+    },
     ReadMesh,
     ScanDefaultHiddenFaces,
     MatchCamouflage(&'a Path),
@@ -50,6 +58,16 @@ pub enum Progress<'a> {
 impl fmt::Display for Progress<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ReadVehicleMesh => f.write_str("Reading the vehicle model and original UV1"),
+            Self::ReadVehicleTextures => f.write_str("Reading the vehicle's game textures"),
+            Self::VehicleTextureMissing(texture) => write!(f, "Texture unavailable: {texture}"),
+            Self::PackVehicleModel => f.write_str("Packing OBJ, MTL and textures into ZIP"),
+            Self::VehicleArchive {
+                triangles,
+                textures,
+            } => {
+                write!(f, "Packed {triangles} triangles and {textures} textures")
+            }
             Self::ReadMesh => f.write_str("Reading objects and material slots"),
             Self::ScanDefaultHiddenFaces => f.write_str("Reading the game's default hidden nodes"),
             Self::MatchCamouflage(pack) => {

@@ -5,6 +5,8 @@ Camo Translator
 
 本工具会解包《战争雷霆》的本地游戏资源。
 
+在「提取模型」中选择本机游戏目录、车型和保存位置。工具以游戏车型编号命名 ZIP，例如 germ_leopard_2a8.zip。包内的 OBJ 保留游戏第一套 UV，MTL 通过相对路径引用 textures 文件夹中的 JPG 和 PNG。解压时保留这三项的目录结构。
+
 1. 选择 War Thunder 安装目录和车型。在源模型里，将需要用 Camo 独立上色的面放入 Reused 对象，保留原 UV 和材质槽。使用 OBJ 可以直接导入，打开 C4D 文件需要现有 Cinema 4D 安装中的 c4dpy.exe。
 2. 在工具里生成 Painter 模型。生成前可以检查 UV2 重叠、定位对应面并按面积排序。Substance 3D Painter 选 PBR - Metallic Roughness Alpha-blend (starter_assets) 模板，启用 UV 平铺工作流，保留每种材质的 UV 平铺布局。法线贴图格式选择 DirectX，关闭自动展开。
 3. 将 8 位 PNG 导出到项目的 Painter PNG 目录，保留材质槽名和 UDIM 编号。回到工具的「导出涂装」生成 DDS 和 BLK，在游戏里刷新自定义涂装。导出材质需要 Metallic、Roughness、Normal 三张 PNG。

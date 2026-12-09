@@ -1,5 +1,5 @@
 use super::{
-    defaults::{ExportPaths, PreparePaths, RenderPaths},
+    defaults::{ExportPaths, ExtractPaths, PreparePaths, RenderPaths},
     game_directory,
     job::Job,
     locale::{Language, Message},
@@ -8,7 +8,7 @@ use super::{
 };
 use camo_translator::{
     bake::{Alpha, CAMO_SCALE_PERCENTS, DEFAULT_CAMO_SCALE_PERCENT, ExportOptions},
-    catalog::{is_game_root, user_skins},
+    catalog::{InstalledVehicle, is_game_root, user_skins},
     color_adjustment::ColorAdjustment,
     materials::TextureBinding,
     prepare::PAINTER_PNG_DIR,
@@ -56,7 +56,7 @@ impl PrepareForm {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame, lang: Language) {
+    pub fn show_game_vehicle(&mut self, ui: &mut Ui, frame: &eframe::Frame, lang: Language) {
         if path_row(
             ui,
             frame,
@@ -98,7 +98,10 @@ impl PrepareForm {
         ui.add_space(6.0);
         let game = path(&self.paths.game);
         self.vehicles.show(ui, &game, &mut self.paths.vehicle, lang);
+    }
 
+    pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame, lang: Language) {
+        self.show_game_vehicle(ui, frame, lang);
         ui.add_space(6.0);
         if path_row(
             ui,
@@ -192,7 +195,7 @@ impl PrepareForm {
         ));
     }
 
-    pub fn job(&self, camo_scale_percent: u16) -> Result<Job, Message> {
+    fn game_vehicle(&self) -> Result<(PathBuf, InstalledVehicle), Message> {
         let game = required_path(
             &self.paths.game,
             Path::is_dir,
@@ -202,6 +205,11 @@ impl PrepareForm {
             ),
         )?;
         let vehicle = self.vehicles.selected(&self.paths.vehicle)?.clone();
+        Ok((game, vehicle))
+    }
+
+    pub fn job(&self, camo_scale_percent: u16) -> Result<Job, Message> {
+        let (game, vehicle) = self.game_vehicle()?;
         let scene = required_path(
             &self.paths.scene,
             Path::is_file,
@@ -242,6 +250,62 @@ impl PrepareForm {
         path(&self.paths.scene)
             .extension()
             .is_some_and(|v| v.eq_ignore_ascii_case("c4d"))
+    }
+}
+
+pub struct ExtractForm {
+    pub(super) paths: ExtractPaths,
+}
+
+impl ExtractForm {
+    pub fn new(home: &Path, mut paths: ExtractPaths) -> Self {
+        if paths.parent.trim().is_empty() {
+            paths.parent = path_text(&home.join("models"));
+        }
+        Self { paths }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, frame: &eframe::Frame, lang: Language) {
+        ui.add_space(12.0);
+        path_row(
+            ui,
+            frame,
+            lang.text("压缩包保存位置", "Archive Save Folder"),
+            &mut self.paths.parent,
+            lang.text(
+                "选择存放载具 ZIP 的目录",
+                "Choose a folder for the vehicle ZIP.",
+            ),
+            Picker::Folder,
+            lang,
+        );
+    }
+
+    pub fn show_details(&self, ui: &mut Ui, lang: Language) {
+        theme::card().inner_margin(0).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            theme::section_bar(ui, lang.text("压缩包内容", "Archive Contents"), |_| {});
+            egui::Frame::new().inner_margin(12).show(ui, |ui| {
+                detail(ui, "OBJ + MTL", lang.text(
+                    "使用游戏的第一套 UV，保留零件和材质槽。ZIP 以游戏车型编号命名。",
+                    "Keeps the game's first UV set, parts and material slots. The ZIP uses the in-game vehicle ID.",
+                ));
+                detail(ui, "textures/", lang.text(
+                    "按游戏纹理名保存 JPG 贴图和 PNG 透明度图。",
+                    "Contains JPG textures and PNG opacity maps named after the game textures.",
+                ));
+            });
+        });
+    }
+
+    pub fn job(&self, prepare: &PrepareForm) -> Result<Job, Message> {
+        let (game, vehicle) = prepare.game_vehicle()?;
+        let out = required_path(
+            &self.paths.parent,
+            |path| !path.as_os_str().is_empty() && (!path.exists() || path.is_dir()),
+            ("请选择 ZIP 保存目录", "Choose a folder for the ZIP."),
+        )?;
+        Ok(Job::Extract { game, vehicle, out })
     }
 }
 

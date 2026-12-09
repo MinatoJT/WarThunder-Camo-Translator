@@ -2,6 +2,7 @@ use crate::{
     bake::{self, Alpha, DEFAULT_CAMO_SCALE_PERCENT, ExportOptions},
     catalog::Catalog,
     color_adjustment::ColorAdjustment,
+    extract::{self, ExtractRequest},
     prepare::{self, PrepareRequest},
     render::{self, NormalFormat, RenderRequest},
     visibility::HiddenFaces,
@@ -23,6 +24,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Extract a game's vehicle model and textures into a ZIP using its original UV1.
+    Extract {
+        #[arg(long)]
+        game_root: PathBuf,
+        #[arg(long)]
+        vehicle: String,
+        /// Folder that will receive the vehicle ZIP.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// List the vehicle IDs available in the selected War Thunder installation.
     Vehicles {
         #[arg(long)]
@@ -113,6 +124,23 @@ enum Commands {
 
 pub fn run() -> Result<()> {
     match Cli::parse().command {
+        Commands::Extract {
+            game_root,
+            vehicle,
+            out,
+        } => {
+            let catalog = Catalog::scan(&game_root)?;
+            let path = extract::archive(
+                ExtractRequest {
+                    game_root: &game_root,
+                    vehicle: catalog.vehicle(&vehicle)?,
+                    out: &out,
+                },
+                |step| eprintln!("{step}"),
+            )?;
+            println!("{}", path.display());
+            Ok(())
+        }
         Commands::Vehicles { game_root, query } => {
             let catalog = Catalog::scan(&game_root)?;
             for vehicle in catalog

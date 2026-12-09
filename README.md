@@ -1,11 +1,11 @@
 # <img src="assets/camo-translator.png" width="40" height="40" align="middle" alt="" /> Camo Translator
 
 > [!WARNING]
-> **本工具会解包《战争雷霆》的本地游戏资源。** 它从你选择的游戏安装目录读取载具模型、UV 和材质数据，用于生成自定义涂装。
+> **本工具会解包《战争雷霆》的本地游戏资源。** 它从你选择的游戏安装目录读取载具模型、UV 和材质数据，用于提取模型和制作自定义涂装。
 
 Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入 `Reused` 对象的零件生成独立 UV 和可导入 Substance 3D Painter 的模型，再通过游戏的 **Camo（迷彩）机制**把各自的底色覆盖到对应零件。Camo 适用于游戏中支持迷彩的材质。
 
-[下载 v0.5（Windows x64）及查看更新内容](https://github.com/MinatoJT/WarThunder-Camo-Translator/releases/tag/v0.5)
+[下载 v0.6（Windows x64）及查看更新内容](https://github.com/MinatoJT/WarThunder-Camo-Translator/releases/tag/v0.6)
 
 **如何贡献本项目：**
 
@@ -14,6 +14,12 @@ Camo Translator 让共用 UV 的零件也能画上不同图案。它为你放入
 **2.添加bug修复或额外功能**
 
 **3.提交PR**
+
+## 提取游戏模型
+
+在 **提取模型** 页选择游戏安装目录、车型和压缩包保存位置。工具从本机资源读取最高细节级别的模型，保留游戏第一套 UV、零件和材质槽。豹 2A8 会生成 `germ_leopard_2a8.zip`，包内含同名 OBJ、MTL 和 `textures/`。MTL 使用相对路径，解压时把三个项目放在同一个目录。
+
+贴图沿用游戏纹理名称，底色、法线、反射和 AO 输出为 JPG，透明度输出为 PNG。带默认迷彩的材质会把迷彩合成到底色。若本机缺少某张素材，工具会列出对应名称。
 
 ## 三步上手
 

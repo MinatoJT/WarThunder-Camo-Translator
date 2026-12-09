@@ -21,7 +21,7 @@ use eframe::{
     egui_wgpu::{WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew},
     wgpu,
 };
-use forms::{ExportForm, PrepareForm, RenderForm};
+use forms::{ExportForm, ExtractForm, PrepareForm, RenderForm};
 use job::{Event, Tab};
 use locale::{Language, Message};
 use std::collections::VecDeque;
@@ -203,7 +203,7 @@ impl PrepareReview {
 enum Notice {
     Complete {
         tab: Tab,
-        folder: PathBuf,
+        output: PathBuf,
         open_error: Option<Message>,
         notes: Vec<Message>,
     },
@@ -219,6 +219,7 @@ struct Desktop {
     icon: Option<egui::TextureHandle>,
     title_contours: Option<egui::TextureHandle>,
     language_error: Option<String>,
+    extract: ExtractForm,
     prepare: PrepareForm,
     export: ExportForm,
     render: RenderForm,
@@ -234,6 +235,7 @@ impl Desktop {
             Ok(paths) => (paths, None),
             Err(error) => (Defaults::default(), Some(Err(format!("{error:#}")))),
         };
+        let extract = ExtractForm::new(&home, paths.extract);
         let prepare = PrepareForm::new(&home, paths.prepare);
         let export = ExportForm::new(&home, &prepare.paths.game, paths.export);
         let render = RenderForm::new(&home, paths.render);
@@ -243,6 +245,7 @@ impl Desktop {
             icon,
             title_contours,
             language_error: None,
+            extract,
             prepare,
             export,
             render,
@@ -304,9 +307,9 @@ impl Desktop {
                         self.render.use_project(folder);
                     }
                     self.notice = Some(match result {
-                        Ok(Some(folder)) => Notice::Complete {
+                        Ok(Some(output)) => Notice::Complete {
                             tab: running.tab,
-                            folder,
+                            output,
                             open_error: None,
                             notes: std::mem::take(&mut running.notes),
                         },
@@ -336,6 +339,7 @@ impl Desktop {
 
     fn start(&mut self, ctx: &Context) {
         let job = match self.tab {
+            Tab::Extract => self.extract.job(&self.prepare),
             Tab::Prepare => self.prepare.job(self.export.camo_scale_percent()),
             Tab::Export => self.export.job(),
             Tab::Render => self.render.job(),
@@ -409,6 +413,12 @@ impl Desktop {
                                     Tab::Prepare,
                                     lang.text("准备模型", "Prepare Model"),
                                 );
+                                tab_button(
+                                    ui,
+                                    &mut self.tab,
+                                    Tab::Extract,
+                                    lang.text("提取模型", "Extract Model"),
+                                );
                             });
                         });
                     });
@@ -449,6 +459,7 @@ impl Desktop {
 
     fn save_paths(&mut self) {
         let paths = Defaults {
+            extract: self.extract.paths.clone(),
             prepare: self.prepare.paths.clone(),
             export: self.export.paths.clone(),
             render: self.render.paths.clone(),
@@ -476,6 +487,7 @@ impl Desktop {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     theme::bar_controls(ui);
                     let title = match self.tab {
+                        Tab::Extract => lang.text("提取模型", "Extract Model"),
                         Tab::Prepare => lang.text("生成 Painter 模型", "Generate Painter Model"),
                         Tab::Export => lang.text("导出涂装", "Export Skin"),
                         Tab::Render => lang.text("生成渲染用模型", "Generate Render Model"),
@@ -545,7 +557,7 @@ impl Desktop {
         }
         if let Some(Notice::Complete {
             tab,
-            folder,
+            output,
             open_error,
             ..
         }) = &mut self.notice
@@ -554,6 +566,11 @@ impl Desktop {
                 .button(lang.text("打开输出目录", "Open Output Folder"))
                 .clicked()
             {
+                let folder = if *tab == Tab::Extract {
+                    output.parent().unwrap_or(output)
+                } else {
+                    output
+                };
                 *open_error = open_output(folder).err();
             }
             if *tab == Tab::Prepare && ui.button(lang.text("去导出涂装", "Go to Export")).clicked()
@@ -566,6 +583,13 @@ impl Desktop {
     fn hero(&self, ctx: &Context) {
         let lang = self.language;
         let (title, subtitle) = match self.tab {
+            Tab::Extract => (
+                lang.text("提取游戏模型", "Extract Vehicle Model"),
+                Some(lang.text(
+                    "从本机安装目录读取载具资源，保留游戏的第一套 UV（UV1）。",
+                    "Read a vehicle from the local game installation and keep its first UV set (UV1).",
+                )),
+            ),
             Tab::Prepare => (
                 lang.text("准备 Painter 模型", "Prepare Painter Model"),
                 None,
@@ -649,6 +673,11 @@ impl Desktop {
                                 |ui| {
                                     ui.set_width(form_width);
                                     match self.tab {
+                                        Tab::Extract => {
+                                            self.prepare.show_game_vehicle(ui, native, lang);
+                                            self.export.follow_game(&self.prepare.paths.game);
+                                            self.extract.show(ui, native, lang);
+                                        }
                                         Tab::Prepare => {
                                             self.prepare.show(ui, native, lang);
                                             self.export.follow_game(&self.prepare.paths.game);
@@ -685,6 +714,7 @@ impl Desktop {
                                                 self.prepare.show_tutorial(ui, lang);
                                             });
                                         }
+                                        Tab::Extract => self.extract.show_details(ui, lang),
                                         Tab::Export => self.export.show_details(ui, lang),
                                         Tab::Render => self.render.show_details(ui, lang),
                                     }
@@ -710,6 +740,12 @@ impl Desktop {
         ui.add_space(8.0);
         let heading = match (&self.running, &self.notice) {
             (Some(_), _) => lang.text("处理进度", "Progress"),
+            (
+                _,
+                Some(Notice::Complete {
+                    tab: Tab::Extract, ..
+                }),
+            ) => lang.text("模型已打包", "Model Archive Created"),
             (
                 _,
                 Some(Notice::Complete {
@@ -745,13 +781,13 @@ impl Desktop {
                 } else if let Some(notice) = &self.notice {
                     match notice {
                         Notice::Complete {
-                            folder,
+                            output,
                             open_error,
                             notes,
                             ..
                         } => {
                             ui.add(
-                                egui::Label::new(theme::note(forms::path_text(folder)))
+                                egui::Label::new(theme::note(forms::path_text(output)))
                                     .wrap()
                                     .selectable(true),
                             );

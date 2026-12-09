@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use camo_translator::{
     bake::{self, ExportOptions},
     catalog::InstalledVehicle,
+    extract::{self, ExtractRequest},
     prepare::{self, PrepareRequest},
     progress::Progress,
     render::{self, NormalFormat, RenderRequest},
@@ -17,12 +18,18 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tab {
+    Extract,
     Prepare,
     Export,
     Render,
 }
 
 pub enum Job {
+    Extract {
+        game: PathBuf,
+        vehicle: InstalledVehicle,
+        out: PathBuf,
+    },
     Prepare {
         project: String,
         scene: PathBuf,
@@ -84,6 +91,15 @@ impl Job {
         review_uv2: impl FnOnce(Uv2Scan, Arc<Uv2Report>) -> Result<Option<Arc<Uv2Report>>>,
     ) -> Result<Option<PathBuf>> {
         match self {
+            Self::Extract { game, vehicle, out } => extract::archive(
+                ExtractRequest {
+                    game_root: &game,
+                    vehicle: &vehicle,
+                    out: &out,
+                },
+                progress,
+            )
+            .map(Some),
             Self::Prepare {
                 project,
                 scene,
@@ -149,6 +165,8 @@ impl Job {
                             | Progress::CamoUvConflict(_)
                             | Progress::Uv2Summary { .. }
                             | Progress::RenderSummary { .. }
+                            | Progress::VehicleTextureMissing(_)
+                            | Progress::VehicleArchive { .. }
                     ) {
                         Event::Note(text)
                     } else {
@@ -240,6 +258,16 @@ impl Job {
 
 fn progress_message(progress: Progress<'_>) -> Message {
     let chinese = match progress {
+        Progress::ReadVehicleMesh => "读取游戏载具模型与原始 UV1".into(),
+        Progress::ReadVehicleTextures => "读取游戏材质贴图".into(),
+        Progress::VehicleTextureMissing(texture) => format!("无法读取贴图 {texture}"),
+        Progress::PackVehicleModel => "打包 OBJ、MTL 和贴图".into(),
+        Progress::VehicleArchive {
+            triangles,
+            textures,
+        } => {
+            format!("已打包 {triangles} 个三角面和 {textures} 张贴图")
+        }
         Progress::ReadMesh => "读取源模型与材质槽".into(),
         Progress::ScanDefaultHiddenFaces => "读取游戏默认隐藏节点".into(),
         Progress::DefaultHiddenFaces { nodes, removable } => {
